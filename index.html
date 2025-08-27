@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FolloLab</title>
+<style>
+body{margin:0;font-family:"Segoe UI",sans-serif;background:#0b1220;color:#f1f5f9}
+header{display:flex;justify-content:space-around;padding:14px;background:linear-gradient(90deg,#111a2b,#1e293b);position:sticky;top:0;z-index:100;box-shadow:0 2px 10px rgba(0,0,0,.6)}
+header div{cursor:pointer;padding:10px 16px;border-radius:12px;background:linear-gradient(135deg,#2563eb,#9333ea);color:#fff;font-weight:bold;transition:.3s}
+header div:hover{transform:translateY(-2px);opacity:.9}
+.container{padding:20px;max-width:900px;margin:auto}
+.card{background:#1e293b;padding:20px;border-radius:16px;margin-bottom:20px;box-shadow:0 4px 25px rgba(0,0,0,.45)}
+.balance-text{font-size:1.4rem;font-weight:bold;color:#FFD700;text-shadow:0 0 8px rgba(255,215,0,.6)}
+button{padding:10px 16px;border:none;border-radius:10px;background:linear-gradient(135deg,#facc15,#f59e0b);color:#111;font-weight:bold;cursor:pointer;transition:.2s}
+button:hover:enabled{transform:scale(1.05)}
+button:disabled{background:#555;color:#ccc;cursor:not-allowed}
+input,select{padding:10px;border-radius:8px;border:none;width:100%;margin:6px 0}
+</style>
+</head>
+<body>
+
+<header>
+  <div onclick="showBalance()">Balance</div>
+  <div onclick="showJobs()">Jobs</div>
+  <div onclick="showWithdraw()">Withdraw</div>
+  <div onclick="showSupport()">User Support</div>
+</header>
+
+<div class="container" id="mainContent"></div>
+
+<script type="module">
+/* ---------- Firebase ---------- */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, onValue, push, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCue05zVovc8wm7R2g5RKQRxSwOm6zKbk8",
+  authDomain: "follolab.firebaseapp.com",
+  databaseURL: "https://follolab-default-rtdb.firebaseio.com",
+  projectId: "follolab",
+  storageBucket: "follolab.firebasestorage.app",
+  messagingSenderId: "786578087173",
+  appId: "1:786578087173:web:4755fe52c9dbc309f7ab6c"
+};
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+/* ---------- App State ---------- */
+let balance = 0;                                  // গ্লোবাল ব্যালেন্স (তুমি চাইলে per-user করতে পারো পরে)
+let tasks = [];                                   // জবগুলো Firebase থেকে
+let completedTasks = JSON.parse(localStorage.getItem("completedTasks")||"[]");
+let supportLink = "#";
+
+/* ---------- Live Listeners ---------- */
+onValue(ref(db,"balance"), snap => {
+  balance = snap.val() || 0;
+  if (document.getElementById("mainContent")) showBalance();
+});
+
+onValue(ref(db,"tasks"), snap => {
+  const list = [];
+  snap.forEach(s => list.push({ id: s.key, ...s.val() }));
+  tasks = list;
+  if (document.getElementById("mainContent")) showJobs();
+});
+
+onValue(ref(db,"supportLink"), snap => {
+  supportLink = snap.val() || "#";
+});
+
+/* ---------- Views ---------- */
+window.showBalance = function(){
+  mainContent.innerHTML = `
+    <div class="card">
+      <h3 class="balance-text">Balance: ${balance} ৳</h3>
+    </div>`;
+};
+
+window.showJobs = function(){
+  if (!tasks.length){
+    mainContent.innerHTML = "<div class='card'>কোনো কাজ নেই</div>";
+    return;
+  }
+  mainContent.innerHTML = tasks.map(t => {
+    const done = completedTasks.includes(t.id);
+    return `<div class="card">
+      <h3>${t.desc}</h3>
+      <p>Reward: ${t.reward} ৳</p>
+      <button ${done?"disabled":""} onclick="startTask('${t.id}','${t.link}',${Number(t.reward)})">
+        ${done?"Completed":"Start Task"}
+      </button>
+    </div>`;
+  }).join("");
+};
+
+window.startTask = function(id, link, reward){
+  if (completedTasks.includes(id)){ alert("এই কাজ আগেই করা হয়েছে"); return; }
+  window.open(link, "_blank");
+  setTimeout(() => {
+    if (confirm("আপনি কি কাজ শেষ করেছেন?")){
+      completedTasks.push(id);
+      localStorage.setItem("completedTasks", JSON.stringify(completedTasks));
+      const newBal = (Number(balance) || 0) + Number(reward);
+      update(ref(db), { balance: newBal });
+      alert(`${reward} টাকা ব্যালেন্সে যোগ হয়েছে`);
+      showBalance(); showJobs();
+    }
+  }, 4000);
+};
+
+window.showWithdraw = function(){
+  mainContent.innerHTML = `<div class="card">
+    <h3>Withdraw Request</h3>
+    <select id="wdMethod">
+      <option value="">--নগদ/বিকাশ নির্বাচন করুন--</option>
+      <option value="Nagad">নগদ</option>
+      <option value="Bkash">বিকাশ</option>
+    </select>
+    <input type="text" id="wdNumber" placeholder="নাম্বার">
+    <input type="number" id="wdAmount" placeholder="Amount (Min 100)">
+    <button onclick="submitWithdraw()">Submit Withdraw</button>
+  </div>`;
+};
+
+window.submitWithdraw = function(){
+  const method = document.getElementById("wdMethod").value;
+  const number = document.getElementById("wdNumber").value;
+  const amount = parseInt(document.getElementById("wdAmount").value);
+  if (!method || !number || !amount){ alert("সব ঘর পূরণ করুন"); return; }
+  if (amount < 100){ alert("Minimum 100 টাকা Withdraw করতে হবে"); return; }
+  if (amount > balance){ alert("আপনার ব্যালেন্স যথেষ্ট নেই"); return; }
+
+  push(ref(db,"withdrawRequests"), { method, number, amount, status:"pending" })
+    .then(() => {
+      update(ref(db), { balance: Number(balance) - amount });
+      alert("Withdraw Request পাঠানো হয়েছে");
+      showBalance();
+    });
+};
+
+window.showSupport = function(){
+  mainContent.innerHTML = `<div class="card">
+    <h3>User Support</h3>
+    <a href="${supportLink}" target="_blank" rel="noopener">Click Here for Support</a>
+  </div>`;
+};
+
+/* ---------- Default ---------- */
+showBalance();
+</script>
+</body>
+</html>
